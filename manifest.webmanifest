@@ -1,0 +1,10 @@
+{
+  "name": "体調管理表",
+  "short_name": "体調管理表",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f3",
+  "theme_color": "#0f6b63"
+}
