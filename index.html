@@ -61,7 +61,7 @@ input,textarea,button{font:inherit;color:inherit}
   <h2 id="h-say">1. まとめて話す</h2>
   <p class="hint">下の枠を押し、キーボードのマイクを押して、一息で話してください。話した内容は下の各欄に自動で入ります。</p>
   <textarea id="say" placeholder="ここを押して話す"></textarea>
-  <p class="example">話し方の例：体温36度5分、血圧128の82、体重64.2キロ、トイレ6回、気分は良い、食事は朝パンとコーヒー</p>
+  <p class="example">話し方の例：体温36度5分、血圧128の82、体重64.2キロ、トイレ6回、気分は良い、食事は朝パンとコーヒー、メモは夕方少し咳が出た</p>
   <div class="row">
     <button class="btn quiet" id="tryEx" type="button">例を入れて試す</button>
     <button class="btn quiet" id="clear" type="button">消してやり直す</button>
@@ -74,7 +74,8 @@ input,textarea,button{font:inherit;color:inherit}
 .f.wide{grid-column:1/-1}
 .f label{font-size:.85rem;color:var(--sub)}
 .f input{width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:1.15rem;font-variant-numeric:tabular-nums}
-.f input.filled{border-color:var(--accent);background:var(--card)}
+.f input.filled,.f textarea.filled{border-color:var(--accent);background:var(--card)}
+.f textarea{width:100%;min-height:4.5em;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:1.05rem;resize:vertical}
 .bp{display:flex;align-items:center;gap:6px}
 .bp span{color:var(--sub)}
 #msg{min-height:1.6em;margin:0;font-weight:600;color:var(--accent)}
@@ -91,6 +92,7 @@ input,textarea,button{font:inherit;color:inherit}
     <div class="f"><label for="toilet">トイレ（回）</label><input id="toilet" inputmode="numeric"></div>
     <div class="f wide"><label for="mood">気分</label><input id="mood" type="text"></div>
     <div class="f wide"><label for="meal">食事</label><input id="meal" type="text"></div>
+    <div class="f wide"><label for="memo">メモ（気づいたこと）</label><textarea id="memo" placeholder="例：夕方から少し咳が出た、足のむくみがある など"></textarea></div>
   </div>
   <button class="btn main" id="save" type="button">記録する</button>
   <p id="msg" role="status"></p>
@@ -138,8 +140,8 @@ input,textarea,button{font:inherit;color:inherit}
              set:function(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}};
   var records=[];
   try{records=JSON.parse(store.get(KEY)||'[]')||[]}catch(e){records=[]}
-  var FIELDS=['temp','sys','dia','weight','toilet','mood','meal'];
-  var SAMPLE='体温36度5分、血圧128の82、体重64.2キロ、トイレ6回、気分は良い、食事は朝パンとコーヒー';
+  var FIELDS=['temp','sys','dia','weight','toilet','mood','meal','memo'];
+  var SAMPLE='体温36度5分、血圧128の82、体重64.2キロ、トイレ6回、気分は良い、食事は朝パンとコーヒー、メモは夕方少し咳が出た';
 
   function pad(n){return (n<10?'0':'')+n}
   function norm(t){
@@ -150,7 +152,7 @@ input,textarea,button{font:inherit;color:inherit}
 
   // 一息で話した文を、項目名を目印に区切って各欄へ振り分ける
   function parse(raw){
-    var t=norm(raw), out={}, re=/体温|血圧|体重|トイレ|お手洗い|気分|食事/g, hits=[], m;
+    var t=norm(raw), out={}, re=/体温|血圧|体重|トイレ|お手洗い|気分|食事|メモ|気づいたこと|気付いたこと|備考/g, hits=[], m;
     while((m=re.exec(t))){hits.push({k:m[0],s:m.index,e:m.index+m[0].length})}
     hits.forEach(function(h,i){
       var seg=t.slice(h.e, i+1<hits.length?hits[i+1].s:t.length), x;
@@ -168,6 +170,8 @@ input,textarea,button{font:inherit;color:inherit}
         x=clean(seg); if(x) out.mood=out.mood? out.mood+'、'+x : x;
       }else if(h.k==='食事'){
         x=clean(seg); if(x) out.meal=out.meal? out.meal+'、'+x : x;
+      }else{
+        x=clean(seg); if(x) out.memo=out.memo? out.memo+'、'+x : x;
       }
     });
     return out;
@@ -183,10 +187,10 @@ input,textarea,button{font:inherit;color:inherit}
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 
   function csvText(){
-    var head=['日付','時刻','名前','体温','血圧上','血圧下','体重','トイレ回数','気分','食事','話した内容'];
+    var head=['日付','時刻','名前','体温','血圧上','血圧下','体重','トイレ回数','気分','食事','メモ','話した内容'];
     var q=function(v){v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
     var rows=records.slice().sort(function(a,b){return a.id-b.id}).map(function(r){
-      return [r.date,r.time,r.who,r.temp,r.sys,r.dia,r.weight,r.toilet,r.mood,r.meal,r.raw].map(q).join(',')});
+      return [r.date,r.time,r.who,r.temp,r.sys,r.dia,r.weight,r.toilet,r.mood,r.meal,r.memo,r.raw].map(q).join(',')});
     return [head.join(',')].concat(rows).join('\r\n');
   }
 
@@ -201,6 +205,7 @@ input,textarea,button{font:inherit;color:inherit}
       '<div class="nums">'+n.join('')+'</div>'+
       (r.mood?'<p class="txt">気分：'+esc(r.mood)+'</p>':'')+
       (r.meal?'<p class="txt">食事：'+esc(r.meal)+'</p>':'')+
+      (r.memo?'<p class="txt">メモ：'+esc(r.memo)+'</p>':'')+
       (sample?'':'<button class="del" type="button" data-id="'+r.id+'">消す</button>')+'</li>';
   }
   function render(){
@@ -274,7 +279,7 @@ input,textarea,button{font:inherit;color:inherit}
   var off=$('offline');
   if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').then(function(){return navigator.serviceWorker.ready})
-      .then(function(){off.textContent='準備できました。この機器では電波なしでも開けます。（版 1）'},
+      .then(function(){off.textContent='準備できました。この機器では電波なしでも開けます。（版 2）'},
             function(){off.textContent='電波なしで使う準備ができませんでした。電波のある場所で開き直してください。'});
   }else{off.textContent='このブラウザは電波なしでの起動に対応していません。'}
 
