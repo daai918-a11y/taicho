@@ -136,8 +136,51 @@ input,textarea,button{font:inherit;color:inherit}
 <style>
 #csv{width:100%;min-height:7em;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-family:ui-monospace,Menlo,monospace;font-size:.75rem;white-space:pre;overflow:auto}
 </style>
+<style>
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1;min-width:64px;padding:10px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--sub);font-weight:600;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nav b{font-variant-numeric:tabular-nums;text-align:center;flex:1}
+.nav button{padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer;min-width:52px}
+.nav button:disabled{opacity:.35}
+#chart{width:100%;height:auto;display:block}
+#chart .grid{stroke:var(--line);stroke-width:1}
+#chart .ax{fill:var(--sub);font-size:19px;font-family:var(--body)}
+#chart .s1{stroke:var(--accent);fill:var(--accent)}
+#chart .s2{stroke:#c07a2c;fill:#c07a2c}
+#chart .ln{fill:none;stroke-width:2.5;stroke-linejoin:round}
+#chart .empty{fill:var(--sub);font-size:22px;font-family:var(--body)}
+.legend{display:flex;gap:14px;font-size:.85rem;color:var(--sub)}
+.legend i{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-right:4px}
+#stats{margin:0;font-size:.9rem;font-variant-numeric:tabular-nums}
+</style>
+<section class="card" aria-labelledby="h-graph">
+  <h2 id="h-graph">4. グラフで見る</h2>
+  <div class="seg" id="gItem" role="group" aria-label="項目">
+    <button type="button" data-v="temp" aria-pressed="true">体温</button>
+    <button type="button" data-v="bp" aria-pressed="false">血圧</button>
+    <button type="button" data-v="weight" aria-pressed="false">体重</button>
+    <button type="button" data-v="toilet" aria-pressed="false">トイレ</button>
+  </div>
+  <div class="seg" id="gSpan" role="group" aria-label="期間">
+    <button type="button" data-v="week" aria-pressed="false">週</button>
+    <button type="button" data-v="month" aria-pressed="true">月</button>
+    <button type="button" data-v="year" aria-pressed="false">年</button>
+  </div>
+  <div class="nav">
+    <button type="button" id="gPrev" aria-label="前の期間">◀</button>
+    <b id="gTitle"></b>
+    <button type="button" id="gNext" aria-label="次の期間">▶</button>
+  </div>
+  <svg id="chart" viewBox="0 0 600 300" role="img" aria-labelledby="gTitle stats"></svg>
+  <div class="legend" id="legend"></div>
+  <p id="stats" role="status"></p>
+  <p class="hint">1日に何回か記録した日は、その日の平均を使います。トイレはその日の最後に入れた回数です。年のグラフは月ごとの平均です。</p>
+</section>
+
 <section class="card" aria-labelledby="h-csv">
-  <h2 id="h-csv">4. CSVで書き出す</h2>
+  <h2 id="h-csv">5. CSVで書き出す</h2>
   <p class="hint">記録はこの機器の中だけにあります。ときどきファイルに書き出して、保存や送信をしてください。</p>
   <div class="row">
     <button class="btn main" id="share" type="button">CSVファイルを保存・送る</button>
@@ -274,7 +317,108 @@ input,textarea,button{font:inherit;color:inherit}
     }
     $('count').textContent=records.length?(Object.keys(records.reduce(function(o,r){o[r.date]=1;return o},{})).length+'日分・'+records.length+'件'):'';
     $('csv').value=csvText();
+    drawChart();
   }
+
+  // ---- グラフ ----
+  var G={item:'temp',span:'month',off:0};
+  var ITEMS={temp:{name:'体温',unit:'度',keys:['temp'],labels:['体温']},
+             bp:{name:'血圧',unit:'',keys:['sys','dia'],labels:['上','下']},
+             weight:{name:'体重',unit:'kg',keys:['weight'],labels:['体重']},
+             toilet:{name:'トイレ',unit:'回',keys:['toilet'],labels:['回数'],bar:true}};
+  function num(v){var x=parseFloat(v);return isFinite(x)?x:null}
+  function avg(a){return a.length?a.reduce(function(s,x){return s+x},0)/a.length:null}
+  function round1(x){return Math.round(x*10)/10}
+  // 期間の区切り（バケツ）を作る：週・月は日ごと、年は月ごと
+  function buckets(){
+    var t=new Date(), out=[], i, d, y;
+    if(G.span==='week'){
+      var end=new Date(t.getFullYear(),t.getMonth(),t.getDate()-7*(-G.off));
+      for(i=6;i>=0;i--){d=new Date(end.getFullYear(),end.getMonth(),end.getDate()-i);out.push({k:ymd(d),lab:(d.getMonth()+1)+'/'+d.getDate()})}
+      var s=new Date(end.getFullYear(),end.getMonth(),end.getDate()-6);
+      return {list:out,title:(s.getMonth()+1)+'月'+s.getDate()+'日〜'+(end.getMonth()+1)+'月'+end.getDate()+'日',month:false};
+    }
+    if(G.span==='month'){
+      var m=new Date(t.getFullYear(),t.getMonth()+G.off,1), n=new Date(m.getFullYear(),m.getMonth()+1,0).getDate();
+      for(i=1;i<=n;i++){d=new Date(m.getFullYear(),m.getMonth(),i);out.push({k:ymd(d),lab:(i===1||i%5===0)?String(i):''})}
+      return {list:out,title:m.getFullYear()+'年'+(m.getMonth()+1)+'月',month:false};
+    }
+    y=t.getFullYear()+G.off;
+    for(i=1;i<=12;i++)out.push({k:y+'-'+pad(i),lab:String(i)});
+    return {list:out,title:y+'年（月ごとの平均）',month:true};
+  }
+  function series(b){
+    var it=ITEMS[G.item];
+    return it.keys.map(function(k){
+      return b.list.map(function(bk){
+        var rs=records.filter(function(r){return b.month?(r.date||'').slice(0,7)===bk.k:r.date===bk.k}).sort(function(a,c){return key(a)<key(c)?-1:1});
+        if(k==='toilet'&&!b.month){for(var j=rs.length-1;j>=0;j--){var v=num(rs[j].toilet);if(v!=null)return v}return null}
+        if(k==='toilet'){ // 年：日ごとの最後の値を出してから月の平均
+          var byDay={};rs.forEach(function(r){var v=num(r.toilet);if(v!=null)byDay[r.date]=v});
+          var a=Object.keys(byDay).map(function(x){return byDay[x]});return a.length?round1(avg(a)):null;
+        }
+        var vals=rs.map(function(r){return num(r[k])}).filter(function(v){return v!=null});
+        return vals.length?round1(avg(vals)):null;
+      });
+    });
+  }
+  function nice(lo,hi){
+    if(lo===hi){lo-=1;hi+=1}
+    var pad0=(hi-lo)*.15;lo-=pad0;hi+=pad0;
+    var step=[.1,.2,.5,1,2,5,10,20,50].filter(function(s){return (hi-lo)/s<=5})[0]||100;
+    return {lo:Math.floor(lo/step)*step,hi:Math.ceil(hi/step)*step,step:step};
+  }
+  function drawChart(){
+    var svg=$('chart');if(!svg)return;
+    var b=buckets(), it=ITEMS[G.item], ss=series(b), W=600,H=300,L=64,R=14,T=16,B=40, pw=W-L-R, ph=H-T-B;
+    $('gTitle').textContent=b.title;
+    $('gNext').disabled=G.off>=0;
+    var all=[];ss.forEach(function(s){s.forEach(function(v){if(v!=null)all.push(v)})});
+    var h='';
+    if(!all.length){
+      svg.innerHTML='<text class="empty" x="300" y="155" text-anchor="middle">この期間の'+it.name+'の記録はありません</text>';
+      $('legend').innerHTML='';$('stats').textContent='';return;
+    }
+    var lo=Math.min.apply(null,all),hi=Math.max.apply(null,all);
+    if(it.bar)lo=0;
+    var sc=nice(lo,hi);if(it.bar)sc.lo=0;
+    var n=b.list.length, xw=pw/n, X=function(i){return L+xw*(i+.5)}, Y=function(v){return T+ph-(v-sc.lo)/(sc.hi-sc.lo)*ph};
+    for(var g=sc.lo;g<=sc.hi+1e-9;g+=sc.step){
+      var gy=Y(g).toFixed(1);
+      h+='<line class="grid" x1="'+L+'" x2="'+(W-R)+'" y1="'+gy+'" y2="'+gy+'"/>';
+      h+='<text class="ax" x="'+(L-6)+'" y="'+(+gy+6)+'" text-anchor="end">'+round1(g)+'</text>';
+    }
+    b.list.forEach(function(bk,i){if(bk.lab)h+='<text class="ax" x="'+X(i).toFixed(1)+'" y="'+(H-10)+'" text-anchor="middle">'+bk.lab+'</text>'});
+    ss.forEach(function(s,si){
+      var c='s'+(si+1);
+      if(it.bar){
+        s.forEach(function(v,i){if(v==null)return;var bw=Math.max(3,xw*.6);h+='<rect class="'+c+'" x="'+(X(i)-bw/2).toFixed(1)+'" y="'+Y(v).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+(Y(sc.lo)-Y(v)).toFixed(1)+'" rx="2"/>'});
+        return;
+      }
+      var d='',pen=false;
+      s.forEach(function(v,i){if(v==null){pen=false;return}d+=(pen?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1);pen=true});
+      if(d)h+='<path class="ln '+c+'" d="'+d+'"/>';
+      var r=n>40?2.5:4;
+      s.forEach(function(v,i){if(v!=null)h+='<circle class="'+c+'" cx="'+X(i).toFixed(1)+'" cy="'+Y(v).toFixed(1)+'" r="'+r+'"/>'});
+    });
+    svg.innerHTML=h;
+    $('legend').innerHTML=ss.length>1?it.labels.map(function(l,i){return '<span><i class="s'+(i+1)+'" style="background:'+(i?'#c07a2c':'var(--accent)')+'"></i>'+l+'</span>'}).join(''):'';
+    $('stats').textContent=ss.map(function(s,i){
+      var v=s.filter(function(x){return x!=null});
+      return (ss.length>1?it.labels[i]+' ':'')+'平均 '+round1(avg(v))+it.unit+'、最高 '+Math.max.apply(null,v)+it.unit+'、最低 '+Math.min.apply(null,v)+it.unit;
+    }).join('。')+'。記録のある'+(b.month?'月':'日')+'は '+ss[0].filter(function(x){return x!=null}).length+(b.month?'か月':'日')+'。';
+  }
+  function seg(id,prop){
+    $(id).addEventListener('click',function(e){
+      var t=e.target.closest('button');if(!t)return;
+      G[prop]=t.getAttribute('data-v');if(prop==='span')G.off=0;
+      [].forEach.call($(id).querySelectorAll('button'),function(x){x.setAttribute('aria-pressed',x===t?'true':'false')});
+      drawChart();
+    });
+  }
+  seg('gItem','item');seg('gSpan','span');
+  $('gPrev').addEventListener('click',function(){G.off--;drawChart()});
+  $('gNext').addEventListener('click',function(){if(G.off<0){G.off++;drawChart()}});
 
   $('say').addEventListener('input',fill);
   FIELDS.forEach(function(f){$(f).addEventListener('input',mark)});
@@ -339,7 +483,7 @@ input,textarea,button{font:inherit;color:inherit}
   var off=$('offline');
   if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').then(function(){return navigator.serviceWorker.ready})
-      .then(function(){off.textContent='準備できました。この機器では電波なしでも開けます。（版 3）'},
+      .then(function(){off.textContent='準備できました。この機器では電波なしでも開けます。（版 4）'},
             function(){off.textContent='電波なしで使う準備ができませんでした。電波のある場所で開き直してください。'});
   }else{off.textContent='このブラウザは電波なしでの起動に対応していません。'}
 
