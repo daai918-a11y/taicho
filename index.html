@@ -62,6 +62,7 @@ input,textarea,button{font:inherit;color:inherit}
   <p class="hint">下の枠を押し、キーボードのマイクを押して、一息で話してください。話した内容は下の各欄に自動で入ります。</p>
   <textarea id="say" placeholder="ここを押して話す"></textarea>
   <p class="example">話し方の例：体温36度5分、血圧128の82、体重64.2キロ、トイレ6回、気分は良い、食事は朝パンとコーヒー、メモは夕方少し咳が出た</p>
+  <p class="hint">前の日の分は、「昨日」「おととい」「12月20日」のように日付を最初に言うと、その日の記録になります。</p>
   <div class="row">
     <button class="btn quiet" id="tryEx" type="button">例を入れて試す</button>
     <button class="btn quiet" id="clear" type="button">消してやり直す</button>
@@ -78,12 +79,23 @@ input,textarea,button{font:inherit;color:inherit}
 .f textarea{width:100%;min-height:4.5em;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:1.05rem;resize:vertical}
 .bp{display:flex;align-items:center;gap:6px}
 .bp span{color:var(--sub)}
+.when-in{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;padding:12px;border:1px dashed var(--line);border-radius:10px}
+.when-in .f{flex:1;min-width:140px}
+.when-in input{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:1.05rem}
+#past{width:100%;margin:0;font-size:.9rem;font-weight:600;color:var(--warn);min-height:0}
+#past:empty{display:none}
 #msg{min-height:1.6em;margin:0;font-weight:600;color:var(--accent)}
 #msg.bad{color:var(--warn)}
 </style>
 <section class="card" aria-labelledby="h-check">
   <h2 id="h-check">2. 確かめて記録する</h2>
   <p class="hint">違っていたら、その欄を押して直せます。空欄のままでも記録できます。</p>
+  <div class="when-in">
+    <div class="f"><label for="rdate">日付</label><input id="rdate" type="date"></div>
+    <div class="f"><label for="rtime">時刻</label><input id="rtime" type="time"></div>
+    <button class="btn quiet" id="now" type="button">今に戻す</button>
+    <p id="past" role="status"></p>
+  </div>
   <div class="grid">
     <div class="f"><label for="temp">体温（度）</label><input id="temp" inputmode="decimal"></div>
     <div class="f"><label for="sys">血圧（上 / 下）</label>
@@ -106,6 +118,12 @@ input,textarea,button{font:inherit;color:inherit}
 .rec .nums b{font-size:1.15rem}
 .rec .nums small{color:var(--sub)}
 .rec .txt{margin:0;font-size:.9rem;overflow-wrap:anywhere}
+.day{list-style:none;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.day>h3{margin:0;padding:10px 12px;font-size:1rem;background:var(--paper);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.day>h3 small{color:var(--sub);font-weight:400}
+.day>ul{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:8px}
+.day .rec{border:none;border-bottom:1px solid var(--line);border-radius:0}
+.day .rec:last-child{border-bottom:none}
 .pill{border:1px solid var(--warn);color:var(--warn);border-radius:99px;padding:0 10px;font-size:.75rem}
 .del{align-self:flex-end;background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;color:var(--sub);font-size:.8rem;cursor:pointer}
 .del.sure{border-color:var(--warn);color:var(--warn);font-weight:600}
@@ -151,8 +169,23 @@ input,textarea,button{font:inherit;color:inherit}
   function clean(s){return s.replace(/^[はがもを：:、,。\s]+/,'').replace(/[、,。\s]+$/,'')}
 
   // 一息で話した文を、項目名を目印に区切って各欄へ振り分ける
+  function ymd(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())}
+  // 「昨日」「おととい」「3日前」「12月20日」を日付に直す（未来の日付にはしない）
+  function parseDay(t){
+    var d=new Date(), m;
+    if(/一昨日|おととい/.test(t)){d.setDate(d.getDate()-2);return ymd(d)}
+    if(/昨日|きのう/.test(t)){d.setDate(d.getDate()-1);return ymd(d)}
+    if((m=t.match(/(\d{1,2})\s*日\s*前/))){d.setDate(d.getDate()-Number(m[1]));return ymd(d)}
+    if((m=t.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/))){
+      var x=new Date(d.getFullYear(),Number(m[1])-1,Number(m[2]));
+      if(x.getMonth()!==Number(m[1])-1)return null;
+      if(x>d)x.setFullYear(x.getFullYear()-1);
+      return ymd(x);
+    }
+    return null;
+  }
   function parse(raw){
-    var t=norm(raw), out={}, re=/体温|血圧|体重|トイレ|お手洗い|気分|食事|メモ|気づいたこと|気付いたこと|備考/g, hits=[], m;
+    var t=norm(raw), out={}, first=t.search(/体温|血圧|体重|トイレ|お手洗い|気分|食事|メモ|気づいたこと|気付いたこと|備考/), day=parseDay(first<0?t:t.slice(0,first)), re=/体温|血圧|体重|トイレ|お手洗い|気分|食事|メモ|気づいたこと|気付いたこと|備考/g, hits=[], m;
     while((m=re.exec(t))){hits.push({k:m[0],s:m.index,e:m.index+m[0].length})}
     hits.forEach(function(h,i){
       var seg=t.slice(h.e, i+1<hits.length?hits[i+1].s:t.length), x;
@@ -174,33 +207,50 @@ input,textarea,button{font:inherit;color:inherit}
         x=clean(seg); if(x) out.memo=out.memo? out.memo+'、'+x : x;
       }
     });
+    if(day) out.rdate=day;
     return out;
   }
 
   function mark(){FIELDS.forEach(function(f){$(f).classList.toggle('filled',$(f).value!=='')})}
   function fill(){
     var p=parse($('say').value);
-    Object.keys(p).forEach(function(k){$(k).value=p[k]});
-    mark();
+    Object.keys(p).forEach(function(k){if(k!=='rdate')$(k).value=p[k]});
+    if(p.rdate)$('rdate').value=p.rdate;
+    mark();pastNote();
   }
+  function nowParts(){var d=new Date();return {date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes())}}
+  function setNow(){var n=nowParts();$('rdate').value=n.date;$('rdate').max=n.date;$('rtime').value=n.time;pastNote()}
+  function pastNote(){
+    var v=$('rdate').value, n=nowParts(), el=$('past');
+    if(!v||v===n.date){el.textContent='';return}
+    var p=v.split('-');
+    el.textContent=(v>n.date?'未来の日付になっています：':'さかのぼって記録します：')+Number(p[0])+'年'+Number(p[1])+'月'+Number(p[2])+'日';
+  }
+  function key(r){return (r.date||'')+' '+(r.time||'')+' '+String(r.id).padStart(15,'0')}
   function say(text,bad){var m=$('msg');m.textContent=text;m.className=bad?'bad':''}
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 
   function csvText(){
     var head=['日付','時刻','名前','体温','血圧上','血圧下','体重','トイレ回数','気分','食事','メモ','話した内容'];
     var q=function(v){v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-    var rows=records.slice().sort(function(a,b){return a.id-b.id}).map(function(r){
+    var rows=records.slice().sort(function(a,b){return key(a)<key(b)?-1:1}).map(function(r){
       return [r.date,r.time,r.who,r.temp,r.sys,r.dia,r.weight,r.toilet,r.mood,r.meal,r.memo,r.raw].map(q).join(',')});
     return [head.join(',')].concat(rows).join('\r\n');
   }
 
-  function recHtml(r,sample){
+  function dayLabel(v){
+    var p=v.split('-'), d=new Date(Number(p[0]),Number(p[1])-1,Number(p[2]));
+    var w='日月火水木金土'.charAt(d.getDay()), t=nowParts().date, y=new Date();y.setDate(y.getDate()-1);
+    var extra=v===t?'（今日）':v===ymd(y)?'（昨日）':'';
+    return Number(p[0])+'年'+Number(p[1])+'月'+Number(p[2])+'日（'+w+'）'+extra;
+  }
+  function recHtml(r,sample,inDay){
     var n=[];
     if(r.temp) n.push('<span><small>体温</small> <b>'+esc(r.temp)+'</b><small>度</small></span>');
     if(r.sys||r.dia) n.push('<span><small>血圧</small> <b>'+esc(r.sys||'-')+'/'+esc(r.dia||'-')+'</b></span>');
     if(r.weight) n.push('<span><small>体重</small> <b>'+esc(r.weight)+'</b><small>kg</small></span>');
     if(r.toilet) n.push('<span><small>トイレ</small> <b>'+esc(r.toilet)+'</b><small>回</small></span>');
-    return '<li class="rec"><div class="when"><span>'+esc(r.date)+' '+esc(r.time)+(r.who?'　'+esc(r.who):'')+'</span>'+
+    return '<li class="rec"><div class="when"><span>'+(inDay?'':esc(r.date)+' ')+esc(r.time)+(r.who?'　'+esc(r.who):'')+'</span>'+
       (sample?'<span class="pill">見本（記録すると消えます）</span>':'')+'</div>'+
       '<div class="nums">'+n.join('')+'</div>'+
       (r.mood?'<p class="txt">気分：'+esc(r.mood)+'</p>':'')+
@@ -214,16 +264,24 @@ input,textarea,button{font:inherit;color:inherit}
       var p=parse(SAMPLE);p.date='2026-12-06';p.time='07:30';p.who='';
       list.innerHTML=recHtml(p,true);
     }else{
-      list.innerHTML=records.slice().sort(function(a,b){return b.id-a.id}).map(function(r){return recHtml(r,false)}).join('');
+      // 日ごとにまとめる：新しい日が上、その日の中は朝から順に
+      var sorted=records.slice().sort(function(a,b){return key(a)<key(b)?-1:1}), days={}, order=[];
+      sorted.forEach(function(r){if(!days[r.date]){days[r.date]=[];order.push(r.date)}days[r.date].push(r)});
+      list.innerHTML=order.reverse().map(function(d){
+        return '<li class="day"><h3><span>'+esc(dayLabel(d))+'</span><small>'+days[d].length+'回</small></h3><ul>'+
+          days[d].map(function(r){return recHtml(r,false,true)}).join('')+'</ul></li>';
+      }).join('');
     }
-    $('count').textContent=records.length?records.length+'件':'';
+    $('count').textContent=records.length?(Object.keys(records.reduce(function(o,r){o[r.date]=1;return o},{})).length+'日分・'+records.length+'件'):'';
     $('csv').value=csvText();
   }
 
   $('say').addEventListener('input',fill);
   FIELDS.forEach(function(f){$(f).addEventListener('input',mark)});
   $('tryEx').addEventListener('click',function(){$('say').value=SAMPLE;fill();say('例を入れました。「記録する」を押すと保存されます。')});
-  $('clear').addEventListener('click',function(){$('say').value='';FIELDS.forEach(function(f){$(f).value=''});mark();say('')});
+  $('clear').addEventListener('click',function(){$('say').value='';FIELDS.forEach(function(f){$(f).value=''});mark();setNow();say('')});
+  $('now').addEventListener('click',setNow);
+  $('rdate').addEventListener('input',pastNote);
   $('who').value=store.get(WHO)||'';
   $('who').addEventListener('change',function(){store.set(WHO,$('who').value.trim())});
 
@@ -231,16 +289,18 @@ input,textarea,button{font:inherit;color:inherit}
     var r={},any=false;
     FIELDS.forEach(function(f){r[f]=$(f).value.trim();if(r[f])any=true});
     if(!any){say('まだ何も入っていません。上の枠で話すか、欄に入力してください。',true);return}
-    var d=new Date();
+    var d=new Date(), n=nowParts(), rd=$('rdate').value||n.date, rt=$('rtime').value||n.time;
+    if(rd>n.date){say('未来の日付には記録できません。日付を直してください。',true);return}
     r.id=d.getTime();
-    r.date=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
-    r.time=pad(d.getHours())+':'+pad(d.getMinutes());
+    r.date=rd;
+    r.time=rt;
     r.who=$('who').value.trim();
     r.raw=$('say').value.trim();
     records.push(r);
     var ok=store.set(KEY,JSON.stringify(records));
-    $('say').value='';FIELDS.forEach(function(f){$(f).value=''});mark();render();
-    say(ok?r.time+' に記録しました。':'記録しましたが、この画面では保存できませんでした。閉じる前にCSVをコピーしてください。',!ok);
+    $('say').value='';FIELDS.forEach(function(f){$(f).value=''});mark();setNow();render();
+    var dp=r.date.split('-'), label=(r.date===n.date?'':Number(dp[1])+'月'+Number(dp[2])+'日 ')+r.time;
+    say(ok?label+' の分として記録しました。':'記録しましたが、この画面では保存できませんでした。閉じる前にCSVをコピーしてください。',!ok);
   });
 
   $('list').addEventListener('click',function(e){
@@ -279,12 +339,13 @@ input,textarea,button{font:inherit;color:inherit}
   var off=$('offline');
   if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').then(function(){return navigator.serviceWorker.ready})
-      .then(function(){off.textContent='準備できました。この機器では電波なしでも開けます。（版 2）'},
+      .then(function(){off.textContent='準備できました。この機器では電波なしでも開けます。（版 3）'},
             function(){off.textContent='電波なしで使う準備ができませんでした。電波のある場所で開き直してください。'});
   }else{off.textContent='このブラウザは電波なしでの起動に対応していません。'}
 
   var now=new Date();
   $('today').textContent=now.getFullYear()+'年'+(now.getMonth()+1)+'月'+now.getDate()+'日';
+  setNow();
   render();
 })();
 </script>
