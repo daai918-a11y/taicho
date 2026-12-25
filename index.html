@@ -483,7 +483,7 @@ input,textarea,button{font:inherit;color:inherit}
   var off=$('offline');
   if('serviceWorker' in navigator){
     navigator.serviceWorker.register('sw.js').then(function(){return navigator.serviceWorker.ready})
-      .then(function(){off.textContent='準備できました。この機器では電波なしでも開けます。（版 4）'},
+      .then(function(){off.textContent='準備できました。この機器では電波なしでも開けます。（版 5）'},
             function(){off.textContent='電波なしで使う準備ができませんでした。電波のある場所で開き直してください。'});
   }else{off.textContent='このブラウザは電波なしでの起動に対応していません。'}
 
